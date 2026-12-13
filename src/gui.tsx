@@ -272,6 +272,7 @@ export default Plugin.define({
         platformChosen = true;
         if (platform === selectedPlatform()) return;
         selection.cancel();
+        setError(undefined);
         setSelectedPlatform(platform);
         const current = devices().find(
           (device) => device.platform === platform && device.id === selectedDevice(),
@@ -318,20 +319,50 @@ export default Plugin.define({
         );
       };
 
+      const resetBridge = async () => {
+        const key = scopeKey(scope());
+        const current = connections.get(key);
+        if (current) {
+          connections.delete(key);
+          current.abort.abort();
+          await bridge.disconnect(scope()).catch(() => undefined);
+        }
+        await connect(scope()).catch((cause) => setConnectionError(message(cause)));
+        setConnectionError(undefined);
+        await refresh();
+      };
+
       const stopAttachment = async () => {
         const current = attachment();
         if (!current || stopping()) return;
         setStopping(true);
+        setError(undefined);
+        let failed = false;
         try {
-          await outcome(() =>
+          // The close can lose its response when capture is already failing. Do not leave the panel stuck
+          // with a disabled Stop button; reconnecting the bridge below reconciles the attachment state.
+          const result = await Promise.race([
             bridge.manual({
               scope: scope(),
               operation: { type: "close", handle: current.handle, shutdown: false },
             }),
-          );
+            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 8_000)),
+          ]);
+          if (result && result.type === "failure") {
+            setError(`${result.error.code}: ${result.error.message}`);
+            failed = true;
+          }
+        } catch (cause) {
+          setError(message(cause));
+          failed = true;
         } finally {
           setStopping(false);
+          setViewerState("idle");
+          setRenderedToken(undefined);
         }
+        if (failed) return;
+        setError(undefined);
+        await resetBridge();
       };
 
       createEffect(() => {
@@ -365,7 +396,7 @@ export default Plugin.define({
         let currentViewer: ReturnType<typeof createViewer> | undefined;
         const isCurrent = () => !abort.signal.aborted && attachmentToken() === token;
         const fail = (cause: unknown) => {
-          if (!isCurrent()) return;
+          if (!isCurrent() || stopping() || opening()) return;
           setViewerState("paused");
           setError(message(cause));
         };
