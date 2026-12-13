@@ -11,8 +11,9 @@ Windows, Linux, and macOS, and iOS simulators on macOS.
 
 - OpenCode Desktop compatible with plugin SDK 2.2.2, using a local server.
 - Node 22.19+ on the 22.x line, or Node 24+, with npm.
-- Android SDK Platform-Tools and Emulator, a configured Android Virtual Device, and hardware virtualization enabled.
-  A physical Android device also works over USB or adb over TCP with USB debugging enabled; an AVD is not required.
+- Android SDK Platform-Tools. For emulators, the Android Emulator, a configured Android Virtual Device, and
+  hardware virtualization enabled. A physical Android device also works over USB or adb over TCP with USB
+  debugging enabled; an AVD and the Emulator package are not required for it.
 - For iOS (macOS only): Xcode with an iOS Simulator runtime, selected with `xcode-select`.
 
 Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` if your SDK is outside the standard Android Studio location.
