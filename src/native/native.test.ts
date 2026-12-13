@@ -82,6 +82,14 @@ import { Device } from "../rpc.js";
 // Decode a branded element reference the way the runtime does, so tests never fabricate a brand by casting.
 const ref = (value: string) => Schema.decodeUnknownSync(Device.ElementRef)(value);
 
+const commandResult = (stdout: string, code = 0): CommandResult => ({
+  code,
+  signal: null,
+  stdout,
+  stderr: "",
+  timedOut: false,
+});
+
 test.skipIf(process.platform === "darwin")(
   "unsupported platforms fail before resolving Node or installing helpers",
   async () => {
@@ -136,10 +144,10 @@ test.each([1, null])("Android startup reports immediate child failure, code=%s",
   const signals: NodeJS.Signals[] = [];
   await expect(
     ensureBooted({ timeoutMs: 500 }, "fixture-avd", true, {
-      run: async () => ({
+      run: async (spec) => ({
         code: 0,
         signal: null,
-        stdout: "List of devices attached\n",
+        stdout: spec.args.includes("-list-avds") ? "fixture-avd\n" : "List of devices attached\n",
         stderr: "",
         timedOut: false,
       }),
@@ -165,7 +173,13 @@ test("Android startup cleanup remains bounded when child exit is unobservable", 
   let released = false;
   await expect(
     ensureBooted({ timeoutMs: 1 }, "fixture-avd", true, {
-      run: async () => ({ code: 0, signal: null, stdout: "", stderr: "", timedOut: false }),
+      run: async (spec) => ({
+        code: 0,
+        signal: null,
+        stdout: spec.args.includes("-list-avds") ? "fixture-avd\n" : "",
+        stderr: "",
+        timedOut: false,
+      }),
       spawn: () => ({
         pid: undefined,
         exited: new Promise(() => undefined),
@@ -250,7 +264,13 @@ test("cancelling Android startup terminates only the emulator it spawned", async
   const signals: NodeJS.Signals[] = [];
   const pending = ensureBooted({ timeoutMs: 5_000 }, "fixture-avd", true, {
     signal: abort.signal,
-    run: async () => ({ code: 0, signal: null, stdout: "", stderr: "", timedOut: false }),
+    run: async (spec) => ({
+      code: 0,
+      signal: null,
+      stdout: spec.args.includes("-list-avds") ? "fixture-avd\n" : "",
+      stderr: "",
+      timedOut: false,
+    }),
     spawn: () => {
       queueMicrotask(() => abort.abort());
       return {
@@ -335,10 +355,10 @@ test("Android boot timeout awaits termination of its spawned child", async () =>
   const signals: NodeJS.Signals[] = [];
   await expect(
     ensureBooted({ timeoutMs: 10 }, "fixture-avd", true, {
-      run: async () => ({
+      run: async (spec) => ({
         code: 0,
         signal: null,
-        stdout: "List of devices attached\n",
+        stdout: spec.args.includes("-list-avds") ? "fixture-avd\n" : "List of devices attached\n",
         stderr: "",
         timedOut: false,
       }),
@@ -1233,6 +1253,115 @@ test("parseAdbDevices and adbState read running emulators", () => {
   expect(adbState("device")).toBe("booted");
   expect(adbState("offline")).toBe("booting");
   expect(adbState("no device")).toBe("unavailable");
+});
+
+test("parseAdbDevices reads the model label from adb devices -l", () => {
+  const devices = parseAdbDevices(
+    "List of devices attached\nAMFQBEOVAYMFKJTW\tdevice usb:1 product:rosemary_ru model:M2101K7BNY device:rosemary transport_id:5\n",
+  );
+  expect(devices).toEqual([{ serial: "AMFQBEOVAYMFKJTW", state: "device", model: "M2101K7BNY" }]);
+});
+
+test("Android discovery lists AVDs beside connected physical devices", async () => {
+  const devices = await androidDevices({
+    run: async (spec) => {
+      if (spec.args.includes("-list-avds")) return commandResult("Pixel_6\n");
+      if (spec.args[0] === "devices")
+        return commandResult(
+          "List of devices attached\nemulator-5554\tdevice\nAMFQBEOVAYMFKJTW\tdevice usb:1 product:rosemary_ru model:M2101K7BNY device:rosemary transport_id:5\n",
+        );
+      if (spec.args.includes("emu")) return commandResult("Pixel_6\n");
+      return commandResult("");
+    },
+  });
+  expect(devices).toEqual([
+    {
+      id: "Pixel_6",
+      name: "Pixel 6",
+      platform: "android",
+      state: "booted",
+      ownership: "unknown",
+    },
+    {
+      id: "AMFQBEOVAYMFKJTW",
+      name: "M2101K7BNY",
+      platform: "android",
+      state: "booted",
+      ownership: "unknown",
+    },
+  ]);
+});
+
+test("Android discovery keeps physical devices when the emulator tool is unavailable", async () => {
+  const devices = await androidDevices({
+    run: async (spec) => {
+      if (spec.args.includes("-list-avds")) return commandResult("", 1);
+      if (spec.args[0] === "devices")
+        return commandResult(
+          "List of devices attached\nAMFQBEOVAYMFKJTW\tdevice usb:1 product:rosemary_ru model:M2101K7BNY device:rosemary transport_id:5\n",
+        );
+      return commandResult("");
+    },
+  });
+  expect(devices).toEqual([
+    {
+      id: "AMFQBEOVAYMFKJTW",
+      name: "M2101K7BNY",
+      platform: "android",
+      state: "booted",
+      ownership: "unknown",
+    },
+  ]);
+});
+
+test("Android open adopts a connected physical device without spawning an emulator", async () => {
+  let spawned = false;
+  const booted = await ensureBooted({ timeoutMs: 500 }, "AMFQBEOVAYMFKJTW", true, {
+    run: async (spec) =>
+      spec.args[0] === "devices"
+        ? commandResult(
+            "List of devices attached\nAMFQBEOVAYMFKJTW\tdevice usb:1 product:rosemary_ru model:M2101K7BNY device:rosemary transport_id:5\n",
+          )
+        : commandResult(""),
+    spawn: () => {
+      spawned = true;
+      throw new Error("must not boot an AVD for a physical serial");
+    },
+  });
+  expect(booted).toEqual({ serial: "AMFQBEOVAYMFKJTW", bootedByUs: false });
+  expect(spawned).toBe(false);
+});
+
+test("Android open rejects an unconnected physical serial instead of booting an AVD", async () => {
+  let spawned = false;
+  await expect(
+    ensureBooted({ timeoutMs: 500 }, "AMFQBEOVAYMFKJTW", true, {
+      run: async (spec) => {
+        if (spec.args.includes("-list-avds")) return commandResult("Pixel_6\n");
+        return commandResult("List of devices attached\n");
+      },
+      spawn: () => {
+        spawned = true;
+        throw new Error("must not boot an AVD for a physical serial");
+      },
+    }),
+  ).rejects.toMatchObject({ data: { code: "not-found" } });
+  expect(spawned).toBe(false);
+});
+
+test("Android open reports an unauthorized physical device", async () => {
+  await expect(
+    ensureBooted({ timeoutMs: 500 }, "AMFQBEOVAYMFKJTW", true, {
+      run: async (spec) =>
+        spec.args[0] === "devices"
+          ? commandResult(
+              "List of devices attached\nAMFQBEOVAYMFKJTW\tunauthorized usb:1 product:rosemary_ru model:M2101K7BNY device:rosemary transport_id:5\n",
+            )
+          : commandResult(""),
+    }),
+  ).rejects.toMatchObject({
+    data: { code: "not-found", message: expect.stringContaining("unauthorized") },
+  });
 });
 
 test("HandleRegistry mints handles, bumps revisions, and enforces reference validity", () => {

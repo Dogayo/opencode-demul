@@ -21,6 +21,24 @@ const firstDevice = (devices: readonly Device.DeviceInfo[]) =>
   devices.find((device) => device.ownership !== "owned-by-other" && device.state === "booted") ??
   devices.find((device) => device.ownership !== "owned-by-other" && device.state !== "unavailable");
 
+// Pick a device to show after a rescan without opening it. Null means the current selection is still valid.
+const nextSelection = (
+  devices: readonly Device.DeviceInfo[],
+  platform: Device.Platform,
+  selectedDevice: string,
+  platformChosen: boolean,
+): { platform: Device.Platform; deviceId: string } | null => {
+  if (devices.some((device) => device.id === selectedDevice && device.platform === platform))
+    return null;
+  const preferred = firstDevice(devices.filter((device) => device.platform === platform));
+  if (preferred) return { platform, deviceId: preferred.id };
+  if (!platformChosen) {
+    const first = firstDevice(devices);
+    if (first) return { platform: first.platform, deviceId: first.id };
+  }
+  return { platform, deviceId: "" };
+};
+
 const deviceLabel = (device: Device.DeviceInfo) =>
   device.platform === "ios" && device.osVersion
     ? `${device.name} (iOS ${device.osVersion})`
@@ -102,6 +120,7 @@ export default Plugin.define({
         devices().filter((device) => device.platform === selectedPlatform()),
       );
       const [opening, setOpening] = createSignal(false);
+      const [stopping, setStopping] = createSignal(false);
       const [listing, setListing] = createSignal(false);
       const [error, setError] = createSignal<string>();
       const [connectionError, setConnectionError] = createSignal<string>();
@@ -127,6 +146,18 @@ export default Plugin.define({
         setSelectedPlatform(current.handle.platform);
         setSelectedDevice(current.selection?.deviceId ?? current.handle.deviceId);
       });
+      const attachedToSelected = createMemo(() => {
+        const current = attachment();
+        if (!current) return false;
+        return (
+          current.handle.platform === selectedPlatform() &&
+          (current.selection?.deviceId ?? current.handle.deviceId) === selectedDevice()
+        );
+      });
+      const canStart = createMemo(
+        () => Boolean(selectedDevice()) && !opening() && !attachedToSelected(),
+      );
+      const canStop = createMemo(() => Boolean(attachment()) && !stopping());
       const openingMessage = () =>
         devices().find((device) => device.id === selectedDevice())?.state === "shutdown"
           ? "Booting up device..."
@@ -137,8 +168,9 @@ export default Plugin.define({
         const current = attachment();
         if (!current) {
           if (listing()) return "Finding devices...";
-          if (devices().length === 0) return "No emulators or simulators found.";
-          return;
+          if (devices().length === 0)
+            return "No emulators, simulators, or connected devices found.";
+          return "Select a device and press Start.";
         }
         if (
           current.capabilities.supported.includes("stream") &&
@@ -223,38 +255,47 @@ export default Plugin.define({
               if (viewerState() === "paused") setViewerRevision((revision) => revision + 1);
               return;
             }
-            const first =
-              firstDevice(platformDevices()) ??
-              (!platformChosen && !selectedDevice() ? firstDevice(listed.devices) : undefined);
-            if (first) {
-              setSelectedPlatform(first.platform);
-              void selectDevice(first.id);
-            }
+            const next = nextSelection(
+              listed.devices,
+              selectedPlatform(),
+              selectedDevice(),
+              platformChosen,
+            );
+            if (!next) return;
+            setSelectedPlatform(next.platform);
+            setSelectedDevice(next.deviceId);
           },
         );
       };
 
-      const selectPlatform = async (platform: Device.Platform) => {
+      const selectPlatform = (platform: Device.Platform) => {
         platformChosen = true;
         if (platform === selectedPlatform()) return;
         selection.cancel();
         setSelectedPlatform(platform);
-        const first =
-          platformDevices().find((device) => device.id === selectedDevice()) ??
-          firstDevice(platformDevices());
-        if (first) await selectDevice(first.id);
-        else setSelectedDevice("");
+        const current = devices().find(
+          (device) => device.platform === platform && device.id === selectedDevice(),
+        );
+        setSelectedDevice(
+          current?.id ??
+            firstDevice(devices().filter((device) => device.platform === platform))?.id ??
+            "",
+        );
       };
 
-      const selectDevice = async (id: string) => {
-        if (opening() && id === selectedDevice()) return;
+      const selectDevice = (id: string) => {
+        selection.cancel();
         setSelectedDevice(id);
         setError(undefined);
+      };
+
+      const startSelected = async () => {
+        if (opening()) return;
+        const device = devices().find((item) => item.id === selectedDevice());
+        if (!device) return;
         const target = scope();
         await selection.run(
           async (signal) => {
-            const device = devices().find((item) => item.id === id);
-            if (!device) throw new Error("The selected device is no longer available.");
             await connect(target);
             signal.throwIfAborted();
             return bridge.manual(
@@ -275,6 +316,22 @@ export default Plugin.define({
             else value(result);
           },
         );
+      };
+
+      const stopAttachment = async () => {
+        const current = attachment();
+        if (!current || stopping()) return;
+        setStopping(true);
+        try {
+          await outcome(() =>
+            bridge.manual({
+              scope: scope(),
+              operation: { type: "close", handle: current.handle, shutdown: false },
+            }),
+          );
+        } finally {
+          setStopping(false);
+        }
       };
 
       createEffect(() => {
@@ -420,6 +477,28 @@ export default Plugin.define({
               {(device) => <option value={device.id}>{deviceLabel(device)}</option>}
             </For>
           </select>
+          <ctx.ui.Tooltip value="Start the selected device">
+            <button
+              type="button"
+              class="device-panel__start"
+              aria-busy={opening()}
+              disabled={!canStart()}
+              onClick={() => void startSelected()}
+            >
+              Start
+            </button>
+          </ctx.ui.Tooltip>
+          <ctx.ui.Tooltip value="Stop the live device view and release this session">
+            <button
+              type="button"
+              class="device-panel__stop"
+              aria-busy={stopping()}
+              disabled={!canStop()}
+              onClick={() => void stopAttachment()}
+            >
+              Stop
+            </button>
+          </ctx.ui.Tooltip>
           <ctx.ui.Tooltip value="Refresh devices">
             <button
               type="button"

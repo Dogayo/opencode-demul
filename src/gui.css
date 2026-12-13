@@ -16,6 +16,7 @@
   align-items: center;
   justify-content: center;
   flex: none;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
   padding: 12px;
@@ -31,14 +32,18 @@
 }
 
 .device-panel__platform,
-.device-panel__action {
+.device-panel__action,
+.device-panel__start,
+.device-panel__stop {
   color: var(--text-base);
   background: transparent;
   cursor: pointer;
 }
 
 .device-panel__platform:disabled,
-.device-panel__action:disabled {
+.device-panel__action:disabled,
+.device-panel__start:disabled,
+.device-panel__stop:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -74,8 +79,29 @@
 }
 
 .device-panel__device-select {
-  flex: 0 1 260px;
-  width: 260px;
+  flex: 1 1 180px;
+  width: auto;
+  max-width: 260px;
+}
+
+.device-panel__start,
+.device-panel__stop {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border-weak-base);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.device-panel__start:hover:not(:disabled),
+.device-panel__stop:hover:not(:disabled) {
+  background: var(--background-stronger);
 }
 
 .device-panel select {
@@ -95,6 +121,8 @@
 .device-panel select:focus-visible,
 .device-panel__platform:focus-visible,
 .device-panel__action:focus-visible,
+.device-panel__start:focus-visible,
+.device-panel__stop:focus-visible,
 .device-panel canvas:focus-visible {
   outline: 2px solid var(--border-interactive-base);
   outline-offset: 2px;

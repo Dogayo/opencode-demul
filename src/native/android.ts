@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { posix, win32 } from "node:path";
 import { deviceError } from "./errors.js";
-import { parseAdbDevices } from "./adb.js";
+import { parseAdbDevices, type AdbDevice } from "./adb.js";
 import {
   appendBounded,
   runCommand,
@@ -92,6 +92,24 @@ export function androidHelperEnv(
 }
 
 // Find the adb serial of a running emulator whose reported AVD name matches, or null when none is running.
+// Find an adb entry by serial, so a connected physical device is opened as-is instead of treated as an AVD.
+async function connectedDevice(
+  options: AndroidOptions,
+  serial: string,
+  run: typeof runCommand,
+  signal?: AbortSignal,
+): Promise<AdbDevice | null> {
+  const timeoutMs = options.timeoutMs ?? 20_000;
+  const adb = androidToolPath("adb", options.androidSdkRoot);
+  const devices = await run({
+    command: adb,
+    args: ["devices", "-l"],
+    timeoutMs,
+    ...(signal ? { signal } : {}),
+  });
+  return parseAdbDevices(devices.stdout).find((device) => device.serial === serial) ?? null;
+}
+
 async function resolveRunningSerial(
   options: AndroidOptions,
   avdName: string,
@@ -206,6 +224,14 @@ async function runningSerialForBoot(
   signal?: AbortSignal,
 ): Promise<string | null> {
   signal?.throwIfAborted();
+  const connected = await connectedDevice(options, avdName, run, signal);
+  if (connected) {
+    if (connected.state === "device") return connected.serial;
+    throw deviceError(
+      "not-found",
+      `The Android device "${avdName}" is ${connected.state}. Enable USB debugging, authorize this computer, then refresh.`,
+    );
+  }
   const existing = await resolveRunningSerial(options, avdName, (spec) => run({ ...spec, signal }));
   signal?.throwIfAborted();
   if (existing) return existing;
@@ -214,7 +240,36 @@ async function runningSerialForBoot(
       "not-found",
       `The device "${avdName}" is not booted; open it with boot enabled.`,
     );
+  // A connected physical device was already handled; only a real AVD name may boot. Without this check a stale
+  // serial would be passed to `emulator -avd`, which produces a much less useful failure.
+  await requireAvdName(options, avdName, run, signal);
   return null;
+}
+
+// Refuse to boot a name the emulator does not know. If the emulator cannot list AVDs, fall through and let the
+// boot command report its own prerequisite failure.
+async function requireAvdName(
+  options: AndroidOptions,
+  avdName: string,
+  run: typeof runCommand,
+  signal?: AbortSignal,
+): Promise<void> {
+  const avds = await run({
+    command: androidToolPath("emulator", options.androidSdkRoot),
+    args: ["-list-avds"],
+    timeoutMs: options.timeoutMs ?? 20_000,
+    ...(signal ? { signal } : {}),
+  });
+  if (avds.code !== 0) return;
+  const names = avds.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.includes(" "));
+  if (!names.includes(avdName))
+    throw deviceError(
+      "not-found",
+      `The Android device "${avdName}" is not connected. Connect it over USB with debugging enabled, then refresh.`,
+    );
 }
 
 async function consoleReport() {

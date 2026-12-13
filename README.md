@@ -4,14 +4,15 @@
 
 <br>
 
-View and control Android emulators from OpenCode Desktop on Windows, Linux, and macOS, and iOS
-simulators on macOS.
+View and control Android emulators or connected Android devices from OpenCode Desktop on
+Windows, Linux, and macOS, and iOS simulators on macOS.
 
 ## Requirements
 
 - OpenCode Desktop compatible with plugin SDK 2.2.2, using a local server.
 - Node 22.19+ on the 22.x line, or Node 24+, with npm.
 - Android SDK Platform-Tools and Emulator, a configured Android Virtual Device, and hardware virtualization enabled.
+  A physical Android device also works over USB or adb over TCP with USB debugging enabled; an AVD is not required.
 - For iOS (macOS only): Xcode with an iOS Simulator runtime, selected with `xcode-select`.
 
 Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` if your SDK is outside the standard Android Studio location.
@@ -35,10 +36,11 @@ Android uses the device's encoder through scrcpy; iOS uses the simulator helper'
 
 ## Use
 
-The panel opens the first available running device, or else the first available listed one,
-and starts it if needed. Use the platform and device pickers to switch between Android
-emulators and iOS simulators, and refresh to rescan. Either platform's toolchain may be
-missing; the picker lists what the host can run.
+Opening the panel only scans devices; it never boots or attaches one. Use the platform and
+device pickers to choose between Android emulators, connected Android devices, and iOS
+simulators, then press **Start** to open the selected device. Press **Stop** to release the
+session's attachment without powering off the device. Refresh rescans without changing the
+selection. Either platform's toolchain may be missing; the picker lists what the host can run.
 
 Discovery and startup run in the background. The controls remain available while a device
 boots; selecting another device cancels the pending attachment.
@@ -64,7 +66,8 @@ Tools use `device_*` names, or `device.*` in Code Mode. They can inspect the
 screen, launch apps, enter text, interact with elements and take screenshots.
 
 The first iOS automation command builds the agent's XCTest runner, which can take a few minutes.
-[Physical devices, remote servers and direct keyboard input into the panel coming soon.]
+Android devices connected over USB (or adb over TCP) appear beside emulators and stream through
+the same viewer. Remote servers and direct keyboard input into the panel are still coming.
 
 Prebuilt plugin files are included.
 
