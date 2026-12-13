@@ -7,6 +7,32 @@
 View and control Android emulators or connected Android devices from OpenCode Desktop on
 Windows, Linux, and macOS, and iOS simulators on macOS.
 
+> **Fork note:** this fork is based on upstream v0.4.0. It exists to make device startup
+> explicit and to support connected Android devices. See [Fork changes](#fork-changes).
+
+## Fork changes
+
+Forked from [viralcodex/opencode-demul](https://github.com/viralcodex/opencode-demul) at v0.4.0.
+
+Why this fork exists:
+
+- Upstream booted the first device as soon as the Device panel opened and also on every
+  platform switch, with no Start button.
+- Upstream listed only Android emulators; a phone connected over USB was filtered out
+  because discovery kept only `emulator-*` serials.
+
+What changed:
+
+- The panel only scans when opened. Picking a platform or device does not boot or attach
+  anything.
+- **Start** opens the selected device; **Stop** releases the attachment without powering the
+  device off.
+- Android discovery reads `adb devices -l`, lists USB/TCP devices by serial and model, and
+  keeps them beside AVDs.
+- Opening a connected phone adopts its adb serial and never tries to boot it as an AVD. A
+  disconnected or unauthorized phone gets an explicit error.
+- Tests cover physical-device discovery and opening; documentation is updated.
+
 ## Requirements
 
 - OpenCode Desktop compatible with plugin SDK 2.2.2, using a local server.
@@ -26,7 +52,7 @@ Add this entry to your OpenCode configuration.
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["github:viralcodex/opencode-demul#v0.4.0"]
+  "plugins": ["github:Dogayo/opencode-demul#fix/device-start-stop-physical"]
 }
 ```
 
