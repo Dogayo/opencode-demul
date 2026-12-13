@@ -157,7 +157,7 @@ export default Plugin.define({
       const canStart = createMemo(
         () => Boolean(selectedDevice()) && !opening() && !attachedToSelected(),
       );
-      const canStop = createMemo(() => Boolean(attachment()) && !stopping());
+      const canStop = createMemo(() => Boolean(attachment()) && !opening() && !stopping());
       const openingMessage = () =>
         devices().find((device) => device.id === selectedDevice())?.state === "shutdown"
           ? "Booting up device..."
